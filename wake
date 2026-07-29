@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+
+format_time() {
+    local total_seconds=$1
+    local hours=$((total_seconds / 3600))
+    local minutes=$(((total_seconds % 3600) / 60))
+    local secs=$((total_seconds % 60))
+
+    if [ "$hours" -gt 0 ]; then
+        printf "%dh %dm" "$hours" "$minutes"
+    elif [ "$minutes" -gt 0 ]; then
+        printf "%dm %ds" "$minutes" "$secs"
+    else
+        printf "%ds" "$secs"
+    fi
+}
+
+if [ -z "$1" ]; then
+    echo "☕ Caffeinating indefinitely... Press Ctrl+C to sleep."
+    caffeinate -di
+    exit 0
+fi
+
+time_str="$1"
+value="${time_str%[hm]}"
+unit="${time_str##*[0-9]}"
+seconds=0
+
+case "$unit" in
+    h)
+        seconds=$((value * 3600))
+        ;;
+    m)
+        seconds=$((value * 60))
+        ;;
+    *)
+        if [[ "$time_str" =~ ^[0-9]+$ ]]; then
+            seconds=$time_str
+        else
+            echo "❌ Invalid format. Use: wake 2h, wake 30m, or just wake"
+            exit 1
+        fi
+        ;;
+esac
+
+echo "☕ Keeping Mac awake for $(format_time "$seconds")..."
+
+sleep "$seconds" &
+sleep_pid=$!
+disown "$sleep_pid"
+
+caffeinate -di -w "$sleep_pid" &
+caffeinate_pid=$!
+disown "$caffeinate_pid"
+
+remaining=$seconds
+interval=300
+
+while [ "$remaining" -gt 0 ]; do
+    step=$interval
+    if [ "$step" -gt "$remaining" ]; then
+        step=$remaining
+    fi
+
+    sleep "$step"
+    remaining=$((remaining - step))
+
+    if [ "$remaining" -gt 0 ]; then
+        echo "⏳ $(format_time "$remaining") remaining..."
+    fi
+done
+
+echo "✅ Time's up. Mac can sleep now."
+
+wait "$sleep_pid" 2>/dev/null
+wait "$caffeinate_pid" 2>/dev/null
+
+exit 0
